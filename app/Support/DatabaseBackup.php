@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Support;
 
 use App\Models\Setting;
+use Closure;
+use InvalidArgumentException;
 use Phar;
 use PharData;
 use RuntimeException;
@@ -23,7 +25,13 @@ final class DatabaseBackup
 {
     public const FORMATS = ['sql', 'sql.gz', 'tgz'];
 
-    public function __construct(private readonly int $timeoutSeconds = 600) {}
+    /**
+     * @param  (Closure(string): void)|null  $sqlImporter
+     */
+    public function __construct(
+        private readonly int $timeoutSeconds = 600,
+        private readonly ?Closure $sqlImporter = null,
+    ) {}
 
     public function directory(): string
     {
@@ -152,6 +160,64 @@ final class DatabaseBackup
         }
     }
 
+    /**
+     * Pulihkan database dari salah satu berkas cadangan tersimpan.
+     */
+    public function restore(string $name): void
+    {
+        self::assertBackupName($name);
+        $path = $this->directory().DIRECTORY_SEPARATOR.$name;
+        if (! is_file($path)) {
+            abort(404);
+        }
+
+        $this->assertValidSqlFile($path);
+        $this->executeSqlFile($path);
+
+        $this->writeState([
+            'last_run' => gmdate('Y-m-d\TH:i:s\Z'),
+            'last_status' => 'ok',
+            'last_error' => null,
+            'last_file' => $name,
+        ]);
+    }
+
+    /**
+     * Validasi, ekstrak, dan jalankan impor berkas database unggahan (.sql, .sql.gz, .tgz).
+     *
+     * @return ?array{name: string, size: int, created_at: string}
+     */
+    public function importUpload(string $uploadedPath, string $originalName, bool $saveCopy = true): ?array
+    {
+        $kind = self::detectImportExtension($originalName);
+        if (! is_file($uploadedPath) || (int) (filesize($uploadedPath) ?: 0) <= 0) {
+            throw new InvalidArgumentException('Berkas unggahan kosong atau tidak dapat dibaca.');
+        }
+
+        $tempSql = $this->extractSqlToTemp($uploadedPath, $kind);
+
+        try {
+            $this->assertValidSqlFile($tempSql);
+            $this->executeSqlFile($tempSql);
+
+            $stored = null;
+            if ($saveCopy) {
+                $stored = $this->storeImportedCopy($tempSql);
+            }
+
+            $this->writeState([
+                'last_run' => gmdate('Y-m-d\TH:i:s\Z'),
+                'last_status' => 'ok',
+                'last_error' => null,
+                'last_file' => $stored['name'] ?? basename($originalName),
+            ]);
+
+            return $stored;
+        } finally {
+            @unlink($tempSql);
+        }
+    }
+
     public function pruneConfigured(): void
     {
         $keepDays = (int) (Setting::query()->where('key', 'backup_keep_days')->value('value')
@@ -276,6 +342,238 @@ final class DatabaseBackup
         }
 
         throw new RuntimeException('mariadb-dump atau mysqldump tidak ditemukan di server. Pasang paket mariadb-client.');
+    }
+
+    private static function importBinary(): string
+    {
+        foreach (['mariadb', 'mysql'] as $candidate) {
+            $probe = new Process([$candidate, '--version']);
+            $probe->setTimeout(15);
+            if ($probe->run() === 0) {
+                return $candidate;
+            }
+        }
+
+        throw new RuntimeException('Klien mariadb atau mysql tidak ditemukan di server. Pasang paket mariadb-client.');
+    }
+
+    private static function detectImportExtension(string $originalName): string
+    {
+        $lower = strtolower(basename($originalName));
+
+        return match (true) {
+            str_ends_with($lower, '.sql.gz') || str_ends_with($lower, '.gz') && ! str_ends_with($lower, '.tar.gz') => 'gz',
+            str_ends_with($lower, '.tgz') || str_ends_with($lower, '.tar.gz') => 'tgz',
+            str_ends_with($lower, '.sql') => 'sql',
+            default => throw new InvalidArgumentException('Format berkas tidak didukung. Gunakan .sql, .sql.gz, atau .tgz.'),
+        };
+    }
+
+    private function extractSqlToTemp(string $sourcePath, string $kind): string
+    {
+        $temp = tempnam(sys_get_temp_dir(), 'growvia-sql-');
+        if ($temp === false) {
+            throw new RuntimeException('Gagal membuat berkas sementara untuk impor.');
+        }
+
+        $maxBytes = 100 * 1024 * 1024;
+
+        try {
+            if ($kind === 'sql') {
+                $in = fopen($sourcePath, 'rb');
+                $out = fopen($temp, 'wb');
+                if ($in === false || $out === false) {
+                    throw new RuntimeException('Berkas SQL unggahan tidak dapat dibuka.');
+                }
+                $written = 0;
+                try {
+                    while (($chunk = fread($in, 65536)) !== false && $chunk !== '') {
+                        $written += strlen($chunk);
+                        if ($written > $maxBytes) {
+                            throw new InvalidArgumentException('Ukuran berkas SQL melebihi batas 100 MB.');
+                        }
+                        fwrite($out, $chunk);
+                    }
+                } finally {
+                    fclose($in);
+                    fclose($out);
+                }
+
+                return $temp;
+            }
+
+            if ($kind === 'gz') {
+                $gz = @gzopen($sourcePath, 'rb');
+                $out = fopen($temp, 'wb');
+                if ($gz === false || $out === false) {
+                    if (is_resource($gz)) {
+                        gzclose($gz);
+                    }
+                    if (is_resource($out)) {
+                        fclose($out);
+                    }
+                    throw new InvalidArgumentException('Arsip gzip rusak atau tidak dapat didekompresi.');
+                }
+                $written = 0;
+                try {
+                    while (! gzeof($gz)) {
+                        $chunk = gzread($gz, 65536);
+                        if ($chunk === false) {
+                            throw new InvalidArgumentException('Arsip gzip rusak saat dibaca.');
+                        }
+                        if ($chunk !== '') {
+                            $written += strlen($chunk);
+                            if ($written > $maxBytes) {
+                                throw new InvalidArgumentException('Isi arsip gzip melebihi batas 100 MB.');
+                            }
+                            fwrite($out, $chunk);
+                        }
+                    }
+                } finally {
+                    gzclose($gz);
+                    fclose($out);
+                }
+
+                return $temp;
+            }
+
+            $archiveTmp = tempnam(sys_get_temp_dir(), 'growvia-arc-');
+            if ($archiveTmp === false) {
+                throw new RuntimeException('Gagal menyiapkan arsip sementara.');
+            }
+            $archivePath = $archiveTmp.'.tgz';
+            if (! @rename($archiveTmp, $archivePath) || ! @copy($sourcePath, $archivePath)) {
+                @unlink($archiveTmp);
+                @unlink($archivePath);
+                throw new RuntimeException('Gagal menyalin arsip cadangan.');
+            }
+
+            try {
+                $phar = new PharData($archivePath);
+                $extracted = false;
+                foreach (new \RecursiveIteratorIterator($phar) as $entry) {
+                    if ($entry->isDir()) {
+                        continue;
+                    }
+                    $innerName = str_replace('\\', '/', $entry->getFilename());
+                    $innerPath = str_replace('\\', '/', $entry->getPathname());
+                    if (str_contains($innerPath, '..') || ! str_ends_with(strtolower($innerName), '.sql')) {
+                        continue;
+                    }
+                    $content = $entry->getContent();
+                    if (strlen($content) > $maxBytes) {
+                        throw new InvalidArgumentException('Isi berkas .sql di dalam arsip melebihi batas 100 MB.');
+                    }
+                    file_put_contents($temp, $content);
+                    $extracted = true;
+                    break;
+                }
+                if (! $extracted) {
+                    throw new InvalidArgumentException('Arsip .tgz tidak berisi berkas .sql.');
+                }
+            } catch (InvalidArgumentException $exception) {
+                throw $exception;
+            } catch (\Throwable $exception) {
+                throw new InvalidArgumentException('Arsip .tgz rusak atau bukan format tar.gz yang valid.', 0, $exception);
+            } finally {
+                @unlink($archivePath);
+            }
+
+            return $temp;
+        } catch (\Throwable $exception) {
+            @unlink($temp);
+            throw $exception;
+        }
+    }
+
+    private function assertValidSqlFile(string $sqlPath): void
+    {
+        $size = is_file($sqlPath) ? (int) (filesize($sqlPath) ?: 0) : 0;
+        if ($size <= 0) {
+            throw new InvalidArgumentException('Berkas SQL kosong.');
+        }
+
+        $head = (string) file_get_contents($sqlPath, false, null, 0, 65536);
+        if (str_contains($head, "\0")) {
+            throw new InvalidArgumentException('Berkas biner terdeteksi; pastikan mengunggah skrip SQL teks biasa.');
+        }
+        $trimmed = ltrim($head);
+        if (preg_match('/^(<\?php|<!DOCTYPE|<html)/i', $trimmed) === 1) {
+            throw new InvalidArgumentException('Isi berkas bukan skrip SQL yang valid.');
+        }
+        if (preg_match('/(?:^--|\/\*\!|CREATE\s+TABLE|INSERT\s+INTO|DROP\s+TABLE|ALTER\s+TABLE|LOCK\s+TABLES|SET\s+[A-Z0-9_@]+)/im', $head) !== 1) {
+            throw new InvalidArgumentException('Berkas tidak memuat pernyataan SQL yang dikenali.');
+        }
+    }
+
+    private function executeSqlFile(string $sqlPath): void
+    {
+        if ($this->sqlImporter !== null) {
+            ($this->sqlImporter)($sqlPath);
+
+            return;
+        }
+
+        $connection = (string) config('database.default');
+        $config = (array) config('database.connections.'.$connection, []);
+        if (($config['driver'] ?? '') !== 'mysql') {
+            throw new RuntimeException('Impor database hanya mendukung database MySQL/MariaDB.');
+        }
+
+        $binary = self::importBinary();
+        $handle = fopen($sqlPath, 'rb');
+        if ($handle === false) {
+            throw new RuntimeException('Berkas SQL tidak dapat dibaca untuk impor.');
+        }
+
+        $process = new Process(
+            array_filter([
+                $binary,
+                '--host='.(string) ($config['host'] ?? ''),
+                '--port='.(string) ($config['port'] ?? '3306'),
+                '--user='.(string) ($config['username'] ?? ''),
+                '--default-character-set=utf8mb4',
+                (string) ($config['database'] ?? ''),
+            ]),
+            null,
+            ['MYSQL_PWD' => (string) ($config['password'] ?? '')],
+        );
+        $process->setTimeout($this->timeoutSeconds);
+        $process->setInput($handle);
+
+        try {
+            $process->mustRun();
+        } catch (ProcessFailedException $exception) {
+            $tail = mb_substr(trim($process->getErrorOutput() ?: $exception->getMessage()), 0, 400);
+
+            throw new RuntimeException('Impor database gagal: '.$tail, 0, $exception);
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    /**
+     * @return array{name: string, size: int, created_at: string}
+     */
+    private function storeImportedCopy(string $sqlPath): array
+    {
+        $dir = $this->directory();
+        $stamp = time();
+        do {
+            $name = 'growvia-'.gmdate('Ymd-His', $stamp).'.sql';
+            $target = $dir.DIRECTORY_SEPARATOR.$name;
+            $stamp++;
+        } while (is_file($target));
+
+        if (! @copy($sqlPath, $target)) {
+            throw new RuntimeException('Gagal menyimpan salinan berkas impor di server.');
+        }
+
+        return [
+            'name' => $name,
+            'size' => (int) (filesize($target) ?: 0),
+            'created_at' => gmdate('Y-m-d\TH:i:s\Z'),
+        ];
     }
 
     /**

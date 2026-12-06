@@ -34,7 +34,7 @@
     </div>
 </form>
 
-<section class="panel history-table-panel mt-6">
+<section class="panel history-table-panel mt-6" data-live-sync="history-table" data-live-refresh-interval="15000">
     <div class="table-toolbar">
         <div><h2 class="panel-title">Pembacaan tercatat</h2><p class="panel-subtitle">{{ $paginator->total() }} waktu · Zona waktu {{ $timezone }}</p></div>
     </div>

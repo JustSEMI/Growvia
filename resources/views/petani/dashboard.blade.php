@@ -49,8 +49,8 @@
                 <a href="{{ route('petani.edukasi') }}" class="panel panel-body shortcut-card">
                     <span class="icon-tile"><x-icon name="book" /></span>
                     <div>
-                        <h3 class="panel-title">Edukasi perawatan</h3>
-                        <p class="panel-subtitle">Panduan suhu, kelembapan, penyiraman, dan tandon.</p>
+                        <h3 class="panel-title">Edukasi Cabai Rawit SNI</h3>
+                        <p class="panel-subtitle">Acuan suhu, RH, media tanam, dan mutu SNI 4480:2016.</p>
                     </div>
                     <x-icon name="arrow" class="shortcut-arrow" />
                 </a>

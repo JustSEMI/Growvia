@@ -99,6 +99,131 @@ const revealObserver = !reduceMotion.matches && 'IntersectionObserver' in window
     : null;
 
 let navSectionState = null;
+let liveRefreshTimer = null;
+let liveRefreshController = null;
+let liveRefreshVisibilityBound = false;
+let lastLiveRefreshAt = 0;
+
+const stopLiveRefresh = () => {
+    if (liveRefreshTimer !== null) {
+        clearInterval(liveRefreshTimer);
+        liveRefreshTimer = null;
+    }
+    if (liveRefreshController) {
+        liveRefreshController.abort();
+        liveRefreshController = null;
+    }
+};
+
+const morphLiveNode = (currentNode, nextNode) => {
+    if (typeof window.Turbo?.morphChildren === 'function') {
+        window.Turbo.morphChildren(currentNode, nextNode);
+        return;
+    }
+    const clones = [...nextNode.childNodes].map((node) => document.importNode(node, true));
+    currentNode.replaceChildren(...clones);
+};
+
+const refreshLiveRegions = async () => {
+    const liveTarget = document.querySelector('turbo-frame[data-turbo-refresh-interval], [data-live-refresh-interval]');
+    if (!liveTarget?.isConnected) {
+        stopLiveRefresh();
+        return;
+    }
+    if (document.hidden || navigator.onLine === false) return;
+    if (confirmation?.open || document.querySelector('dialog[open]')) return;
+    if (document.querySelector('details[data-mobile-nav][open]')) return;
+    if (document.querySelector('form[aria-busy="true"]')) return;
+
+    const active = document.activeElement;
+    if (active && liveTarget.contains(active) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) return;
+
+    if (liveTarget.dataset.liveSync === 'history-table') {
+        const page = new URLSearchParams(window.location.search).get('page');
+        if (page && page !== '1') return;
+    }
+    if (liveRefreshController) return;
+
+    const controller = new AbortController();
+    liveRefreshController = controller;
+    lastLiveRefreshAt = Date.now();
+    try {
+        const requestUrl = liveTarget.getAttribute('src') || window.location.href;
+        const response = await fetch(requestUrl, {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: {
+                Accept: 'text/html',
+                'X-Growvia-Live-Poll': '1',
+            },
+            signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const resolvedUrl = response.url ? new URL(response.url, window.location.href) : null;
+        if (response.redirected && resolvedUrl && resolvedUrl.pathname !== window.location.pathname) {
+            stopLiveRefresh();
+            return;
+        }
+        const contentType = response.headers.get('content-type') || '';
+        if (!contentType.includes('text/html')) return;
+
+        const html = await response.text();
+        if (controller.signal.aborted || !liveTarget.isConnected) return;
+
+        const parsed = new DOMParser().parseFromString(html, 'text/html');
+        if (liveTarget.tagName === 'TURBO-FRAME' && liveTarget.id) {
+            const nextFrame = parsed.getElementById(liveTarget.id);
+            if (nextFrame) {
+                morphLiveNode(liveTarget, nextFrame);
+                liveTarget.dispatchEvent(new CustomEvent('turbo:frame-render', { bubbles: true }));
+            }
+        }
+        for (const region of document.querySelectorAll('[data-live-sync]')) {
+            const key = region.dataset.liveSync;
+            if (!key) continue;
+            const nextRegion = parsed.querySelector(`[data-live-sync="${CSS.escape(key)}"]`);
+            if (nextRegion) morphLiveNode(region, nextRegion);
+        }
+        await initTrendCharts();
+    } catch (error) {
+        if (error?.name !== 'AbortError') {
+            // Kegagalan jaringan sementara tidak mengganggu data terakhir di layar.
+        }
+    } finally {
+        if (liveRefreshController === controller) {
+            liveRefreshController = null;
+        }
+    }
+};
+
+const bindLiveRefresh = () => {
+    stopLiveRefresh();
+    const liveTarget = document.querySelector('turbo-frame[data-turbo-refresh-interval], [data-live-refresh-interval]');
+    if (!liveTarget) return;
+
+    const rawMs = Number(liveTarget.dataset.turboRefreshInterval || liveTarget.dataset.liveRefreshInterval);
+    const intervalMs = Number.isFinite(rawMs) && rawMs >= 5000 ? rawMs : 15000;
+    lastLiveRefreshAt = Date.now();
+    liveRefreshTimer = setInterval(() => {
+        void refreshLiveRegions();
+    }, intervalMs);
+
+    if (!liveRefreshVisibilityBound) {
+        liveRefreshVisibilityBound = true;
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) return;
+            const activeTarget = document.querySelector('turbo-frame[data-turbo-refresh-interval], [data-live-refresh-interval]');
+            if (!activeTarget) return;
+            const currentRaw = Number(activeTarget.dataset.turboRefreshInterval || activeTarget.dataset.liveRefreshInterval);
+            const currentMs = Number.isFinite(currentRaw) && currentRaw >= 5000 ? currentRaw : 15000;
+            if (Date.now() - lastLiveRefreshAt >= currentMs) {
+                void refreshLiveRegions();
+            }
+        });
+        document.addEventListener('turbo:before-cache', stopLiveRefresh);
+    }
+};
+
 document.addEventListener('hashchange', () => navSectionState?.onHash());
 
 // Turbo Drive mengganti <body> di tiap kunjungan; boundBody mencegah ikatan ganda pada body yang sama.
@@ -296,8 +421,169 @@ const bindPage = () => {
     }
 };
 
+let lastAlertId = null;
+let alertFeedTimer = null;
+
+const formatAlertTime = (iso) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    try {
+        const parts = new Intl.DateTimeFormat('en-GB', {
+            timeZone: 'Asia/Jakarta',
+            day: '2-digit',
+            month: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+        }).formatToParts(d);
+        const get = (type) => parts.find((p) => p.type === type)?.value || '';
+        return `${get('day')}/${get('month')} ${get('hour')}:${get('minute')} GMT+7`;
+    } catch {
+        return d.toISOString().slice(11, 16);
+    }
+};
+
+const renderAlerts = (widget, payload, announceNew) => {
+    const items = Array.isArray(payload?.data) ? payload.data : [];
+    const unread = Number(payload?.unread_count || 0);
+    const badge = widget.querySelector('[data-notif-badge]');
+    const list = widget.querySelector('[data-notif-list]');
+    const markBtn = widget.querySelector('[data-notif-mark-read]');
+
+    if (badge) {
+        badge.hidden = unread <= 0;
+        badge.textContent = unread > 99 ? '99+' : String(unread);
+    }
+    if (markBtn) {
+        markBtn.hidden = unread <= 0;
+    }
+
+    if (list) {
+        list.replaceChildren();
+        if (!items.length) {
+            const empty = document.createElement('p');
+            empty.className = 'notif-empty';
+            empty.textContent = 'Belum ada peringatan perangkat.';
+            list.appendChild(empty);
+        } else {
+            for (const item of items.slice(0, 12)) {
+                const row = document.createElement('div');
+                row.className = `notif-item${item.read ? '' : ' is-unread'}`;
+                row.dataset.severity = item.severity || 'info';
+
+                const top = document.createElement('div');
+                top.className = 'notif-item-top';
+
+                const title = document.createElement('strong');
+                title.textContent = item.title || 'Peringatan';
+                top.appendChild(title);
+
+                const stamp = document.createElement('span');
+                stamp.textContent = formatAlertTime(item.triggered_at);
+                top.appendChild(stamp);
+
+                const body = document.createElement('p');
+                body.textContent = item.message || '';
+
+                row.append(top, body);
+                list.appendChild(row);
+            }
+        }
+    }
+
+    const newestId = items.reduce((max, item) => Math.max(max, Number(item.id || 0)), 0);
+    if (announceNew && lastAlertId !== null && newestId > lastAlertId) {
+        const fresh = items.filter((item) => !item.read && Number(item.id || 0) > lastAlertId).reverse();
+        for (const item of fresh.slice(0, 2)) {
+            const tone = item.severity === 'danger' ? 'error' : item.severity === 'warning' ? 'warning' : item.severity === 'success' ? 'success' : 'info';
+            notify(item.message || '', { title: item.title || 'Peringatan', tone });
+        }
+    }
+    lastAlertId = Math.max(lastAlertId ?? 0, newestId);
+};
+
+const pollAlerts = async (announceNew = true) => {
+    const widget = document.querySelector('[data-notif-widget]');
+    if (!widget || document.hidden) return;
+    const url = widget.dataset.notifUrl;
+    if (!url) return;
+    try {
+        const res = await fetch(url, {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json' },
+        });
+        if (!res.ok) return;
+        const payload = await res.json();
+        if (widget.isConnected) renderAlerts(widget, payload, announceNew);
+    } catch {}
+};
+
+const bindAlertCenter = () => {
+    if (alertFeedTimer !== null) {
+        clearInterval(alertFeedTimer);
+        alertFeedTimer = null;
+    }
+    const widget = document.querySelector('[data-notif-widget]');
+    if (!widget) return;
+
+    const toggle = widget.querySelector('[data-notif-toggle]');
+    const panel = widget.querySelector('[data-notif-panel]');
+    const markBtn = widget.querySelector('[data-notif-mark-read]');
+
+    if (toggle && panel && !widget.dataset.notifBound) {
+        widget.dataset.notifBound = '1';
+        toggle.addEventListener('click', (event) => {
+            event.stopPropagation();
+            const open = panel.hidden;
+            panel.hidden = !open;
+            toggle.setAttribute('aria-expanded', String(open));
+            if (open) void pollAlerts(false);
+        });
+        markBtn?.addEventListener('click', async () => {
+            const readUrl = widget.dataset.notifReadUrl;
+            const csrf = widget.dataset.notifCsrf;
+            if (!readUrl) return;
+            try {
+                const res = await fetch(readUrl, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        ...(csrf ? { 'X-CSRF-TOKEN': csrf } : {}),
+                    },
+                    body: '{}',
+                });
+                if (res.ok) void pollAlerts(false);
+            } catch {}
+        });
+        document.addEventListener('click', (event) => {
+            if (!panel.hidden && !widget.contains(event.target)) {
+                panel.hidden = true;
+                toggle.setAttribute('aria-expanded', 'false');
+            }
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && !panel.hidden) {
+                panel.hidden = true;
+                toggle.setAttribute('aria-expanded', 'false');
+                toggle.focus();
+            }
+        });
+    }
+
+    void pollAlerts(false);
+    alertFeedTimer = setInterval(() => {
+        void pollAlerts(true);
+    }, 15000);
+};
+
 const start = () => {
     bindPage();
+    bindLiveRefresh();
+    bindAlertCenter();
     initCustomSelects();
     initValidation();
     initTrendCharts();

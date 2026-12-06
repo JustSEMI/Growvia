@@ -9,7 +9,7 @@
 <x-alerts />
 <div class="settings-layout">
     <div class="settings-aside">
-        <nav class="settings-nav" aria-label="Bagian pengaturan"><a href="#profile"><x-icon name="users" />Profil kamu<span class="settings-nav-num">01</span></a><a href="#security"><x-icon name="shield" />Kata sandi<span class="settings-nav-num">02</span></a><a href="#sessions"><x-icon name="clock" />Sesi perangkat<span class="settings-nav-num">03</span></a></nav>
+        <nav class="settings-nav" aria-label="Bagian pengaturan"><a href="#profile"><x-icon name="users" />Profil kamu</a><a href="#security"><x-icon name="shield" />Kata sandi</a><a href="#sessions"><x-icon name="clock" />Sesi perangkat</a></nav>
         <div class="settings-tips">
             <p class="settings-tips-title"><x-icon name="leaf" />Jaga akunmu tetap aman</p>
             <p class="settings-tip"><x-icon name="shield" />Gunakan kata sandi unik yang tidak dipakai di layanan lain.</p>

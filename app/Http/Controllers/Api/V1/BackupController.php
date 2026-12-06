@@ -13,6 +13,8 @@ use App\Support\MobileInput;
 use App\Support\MobileMutation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -71,5 +73,70 @@ class BackupController extends Controller
         }, admin: true);
 
         return response()->json(['message' => $message])->header('Cache-Control', 'no-store');
+    }
+
+    public function restore(Request $request, string $name): JsonResponse
+    {
+        $actor = MobileMutation::run($request, function (User $actor) use ($request): User {
+            MobileInput::validate($request, []);
+
+            return $actor;
+        }, admin: true);
+
+        try {
+            $this->backups->restore($name);
+        } catch (InvalidArgumentException $exception) {
+            throw ValidationException::withMessages(['backup' => $exception->getMessage()]);
+        } catch (RuntimeException $exception) {
+            abort(500, $exception->getMessage());
+        }
+
+        $safeActor = User::query()->whereKey($actor->getKey())->first();
+        ActivityLog::record('backup.imported', $safeActor, null, ['backup_file']);
+
+        return response()->json([
+            'message' => 'Database berhasil dipulihkan dari '.$name.'.',
+        ])->header('Cache-Control', 'no-store');
+    }
+
+    public function import(Request $request): JsonResponse
+    {
+        $actor = MobileMutation::run($request, function (User $actor) use ($request): User {
+            MobileInput::only($request->except('file'), []);
+            $request->validate([
+                'file' => ['required', 'file', 'max:51200'],
+            ], [
+                'file.required' => 'Pilih berkas SQL atau arsip backup untuk diimpor.',
+                'file.file' => 'Berkas unggahan tidak valid.',
+                'file.max' => 'Ukuran berkas maksimal 50 MB.',
+            ]);
+
+            return $actor;
+        }, admin: true);
+
+        $uploaded = $request->file('file');
+        if ($uploaded === null || ! $uploaded->isValid()) {
+            throw ValidationException::withMessages(['file' => 'Berkas gagal diunggah.']);
+        }
+
+        try {
+            $stored = $this->backups->importUpload(
+                $uploaded->getRealPath() ?: $uploaded->getPathname(),
+                $uploaded->getClientOriginalName(),
+            );
+            $this->backups->pruneConfigured();
+        } catch (InvalidArgumentException $exception) {
+            throw ValidationException::withMessages(['file' => $exception->getMessage()]);
+        } catch (RuntimeException $exception) {
+            abort(500, $exception->getMessage());
+        }
+
+        $safeActor = User::query()->whereKey($actor->getKey())->first();
+        ActivityLog::record('backup.imported', $safeActor, null, ['backup_file']);
+
+        return response()->json([
+            'backup' => $stored,
+            'message' => 'Database berhasil diimpor dan dipulihkan.',
+        ])->header('Cache-Control', 'no-store');
     }
 }

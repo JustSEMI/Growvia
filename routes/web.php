@@ -5,6 +5,7 @@ use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\BackupWebController;
 use App\Http\Controllers\DeviceControlController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ReadingsWebController;
 use App\Http\Controllers\SessionController;
 use App\Http\Controllers\SettingsController;
@@ -33,6 +34,8 @@ Route::middleware('guest')->group(function () {
 });
 
 Route::middleware('auth')->group(function () {
+    Route::get('/notifikasi', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('/notifikasi/dibaca', [NotificationController::class, 'markRead'])->name('notifications.read');
     Route::delete('/pengaturan/sesi', [SessionController::class, 'destroy'])->middleware(['throttle:reauthentication', 'throttle:6,1'])->name('sessions.destroy');
     Route::get('/pengaturan/sesi', [SessionController::class, 'index'])->name('sessions.index');
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
@@ -49,8 +52,10 @@ Route::middleware('auth')->group(function () {
         Route::prefix('dashboard/backup')->name('dashboard.backup.')->controller(BackupWebController::class)->group(function (): void {
             Route::get('/', 'index')->name('index');
             Route::post('/', 'run')->middleware('throttle:reauthentication')->name('run');
+            Route::post('/import', 'import')->middleware('throttle:reauthentication')->name('import');
             Route::post('/jadwal', 'updateSchedule')->middleware('throttle:reauthentication')->name('schedule');
             Route::get('/{name}/download', 'download')->name('download');
+            Route::post('/{name}/restore', 'restore')->middleware('throttle:reauthentication')->name('restore');
             Route::delete('/{name}', 'destroy')->middleware('throttle:reauthentication')->name('destroy');
         });
 

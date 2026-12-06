@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use InvalidArgumentException;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -135,5 +136,76 @@ class BackupWebController extends Controller
         }
 
         return back()->with('status', 'Backup dihapus.');
+    }
+
+    public function restore(Request $request, string $name): RedirectResponse
+    {
+        $actor = AccountMutation::run($request, function (User $actor): User {
+            abort_unless($actor->isAdmin(), 403);
+
+            return $actor;
+        });
+
+        try {
+            $this->backups->restore($name);
+        } catch (InvalidArgumentException $exception) {
+            return back()->withErrors(['backup' => $exception->getMessage()]);
+        } catch (RuntimeException $exception) {
+            return back()->withErrors([
+                'backup' => $exception->getMessage() !== '' ? $exception->getMessage() : 'Impor database gagal dijalankan.',
+            ]);
+        } catch (HttpException $exception) {
+            if ($exception->getStatusCode() === 404) {
+                return back()->withErrors(['backup' => 'Berkas backup tidak ditemukan.']);
+            }
+
+            throw $exception;
+        }
+
+        $safeActor = User::query()->whereKey($actor->getKey())->first();
+        ActivityLog::record('backup.imported', $safeActor, null, ['backup_file']);
+
+        return back()->with('status', 'Database dipulihkan dari '.$name.'.');
+    }
+
+    public function import(Request $request): RedirectResponse
+    {
+        $actor = AccountMutation::run($request, function (User $actor): User {
+            abort_unless($actor->isAdmin(), 403);
+
+            return $actor;
+        });
+
+        $request->validate([
+            'file' => ['required', 'file', 'max:51200'],
+        ], [
+            'file.required' => 'Pilih berkas .sql, .sql.gz, atau .tgz untuk diimpor.',
+            'file.file' => 'Berkas unggahan tidak valid.',
+            'file.max' => 'Ukuran berkas maksimal 50 MB.',
+        ]);
+
+        $uploaded = $request->file('file');
+        if ($uploaded === null || ! $uploaded->isValid()) {
+            return back()->withErrors(['file' => 'Berkas gagal diunggah.']);
+        }
+
+        try {
+            $stored = $this->backups->importUpload(
+                $uploaded->getRealPath() ?: $uploaded->getPathname(),
+                $uploaded->getClientOriginalName(),
+            );
+            $this->backups->pruneConfigured();
+        } catch (InvalidArgumentException $exception) {
+            return back()->withErrors(['file' => $exception->getMessage()]);
+        } catch (RuntimeException $exception) {
+            return back()->withErrors([
+                'file' => $exception->getMessage() !== '' ? $exception->getMessage() : 'Impor database gagal dijalankan.',
+            ]);
+        }
+
+        $safeActor = User::query()->whereKey($actor->getKey())->first();
+        ActivityLog::record('backup.imported', $safeActor, null, ['backup_file']);
+
+        return back()->with('status', 'Database berhasil diimpor'.($stored ? ' (disimpan: '.$stored['name'].').' : '.'));
     }
 }

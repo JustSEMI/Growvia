@@ -55,6 +55,21 @@
             </div>
             <div class="topbar-actions">
                 <span class="topbar-label">{{ $panel === 'admin' ? 'RUANG KERJA ADMIN' : 'PANEL PETANI' }}</span>
+                <div class="notif-menu" data-notif-widget data-notif-url="{{ route('notifications.index') }}" data-notif-read-url="{{ route('notifications.read') }}" data-notif-csrf="{{ csrf_token() }}">
+                    <button type="button" class="icon-button notif-trigger" data-notif-toggle aria-expanded="false" aria-haspopup="true" aria-label="Notifikasi perangkat">
+                        <x-icon name="bell" />
+                        <span class="notif-badge" data-notif-badge hidden>0</span>
+                    </button>
+                    <div class="notif-dropdown" data-notif-panel hidden role="region" aria-label="Daftar notifikasi perangkat">
+                        <div class="notif-head">
+                            <strong>Notifikasi</strong>
+                            <button type="button" class="text-link notif-read-btn" data-notif-mark-read hidden>Tandai dibaca</button>
+                        </div>
+                        <div class="notif-list" data-notif-list>
+                            <p class="notif-empty">Belum ada peringatan baru.</p>
+                        </div>
+                    </div>
+                </div>
                 <x-language-select />
                 <x-theme-select />
                 <a class="avatar avatar--small" href="{{ $panel === 'admin' ? route('settings.index') : route('petani.settings') }}" aria-label="Pengaturan akun {{ auth()->user()->name }}">{{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}</a>

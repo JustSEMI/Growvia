@@ -7,7 +7,7 @@
         @if($description)<p class="page-description">{{ $description }}</p>@endif
         @isset($extra)<div class="page-description">{{ $extra }}</div>@endisset
     </div>
-    <div class="header-actions">
+    <div class="header-actions" data-live-sync="header-actions">
         @if($live)<x-badge :dot="true">{{ $live }}</x-badge>@endif
         @if($updated)<span class="panel-subtitle">{{ $updated }}</span>@endif
         @isset($actions){{ $actions }}@endisset

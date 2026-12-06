@@ -210,7 +210,7 @@
     </turbo-frame>
 
     <div class="ops-split">
-        <section class="panel status-panel" aria-label="Status data">
+        <section class="panel status-panel" aria-label="Status data" data-live-sync="status-panel">
             <div class="panel-header">
                 <div>
                     <h2 class="panel-title">Status data</h2>

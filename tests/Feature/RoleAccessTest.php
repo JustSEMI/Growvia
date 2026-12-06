@@ -26,7 +26,12 @@ class RoleAccessTest extends TestCase
         $this->actingAs($user)->get(route('petani.dashboard'))->assertOk();
         $this->actingAs($user)->get(route('petani.node1'))->assertOk();
         $this->actingAs($user)->get(route('petani.node2'))->assertOk();
-        $this->actingAs($user)->get(route('petani.edukasi'))->assertOk();
+        $this->actingAs($user)->get(route('petani.edukasi'))
+            ->assertOk()
+            ->assertSee('Panduan Cabai Rawit.')
+            ->assertSee('SNI 4480:2016')
+            ->assertSee('Kelas Mutu &amp; Ukuran SNI 4480:2016', false)
+            ->assertSee('Keamanan Pangan, Kemasan &amp; Admin', false);
     }
 
     public function test_admin_can_access_both_panels(): void

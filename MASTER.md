@@ -38,7 +38,7 @@ Shared workspace shell: 240px desktop sidebar, topbar with location/account, pag
 At 1024px and below, collapse sidebar into an accessible disclosure. At 768px, main grid stacks. At 480px, metric cards remain readable in two columns or stack when content requires it. No page-level horizontal scroll; tables can have a labeled overflow region. Use skip links, visible focus, safe-area insets, and scroll margins.
 
 ## Components
-Create reusable Blade primitives for icon, brand, badge, page heading, metric, empty chart, field, alerts, navigation and form panels. All meaningful controls have text or accessible names. Use bold/fill geometric SVGs, not thin-line generic icon libraries. No new JS framework or animation dependency.
+Create reusable Blade primitives for icon, brand, badge, page heading, metric, empty chart, field, alerts, navigation and form panels. All meaningful controls have text or accessible names. Use Lucide Icons (`stroke="currentColor"`, `stroke-width="2"`; explicit owner override of the earlier fill-icon default for clean line clarity and Web/Mobile parity) via `<x-icon>`. No new JS framework or animation dependency.
 
 ## Interaction and truthfulness
 - Preserve existing routes, authorization, CSRF, and CRUD behavior.

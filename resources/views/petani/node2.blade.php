@@ -93,7 +93,7 @@
                     </div>
                     <div class="panel-footer">
                         <span>Diatur oleh administrator</span>
-                        <a class="text-link" href="{{ route('petani.edukasi') }}">Panduan penyiraman <x-icon name="arrow" /></a>
+                        <a class="text-link" href="{{ route('petani.edukasi') }}">Panduan SNI cabai rawit <x-icon name="arrow" /></a>
                     </div>
                 </section>
             </div>

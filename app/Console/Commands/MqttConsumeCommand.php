@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Support\AlertEvaluator;
 use App\Support\MqttConnectionSettings;
 use App\Support\ReadingIngester;
 use Illuminate\Console\Command;
@@ -37,6 +38,7 @@ class MqttConsumeCommand extends Command
                     $stored = ReadingIngester::ingestPayload($topic, $message);
                     $accepted += $stored;
                     if ($stored > 0) {
+                        AlertEvaluator::evaluate();
                         $this->info(sprintf('[mqtt] %s: %d metric tersimpan', $topic, $stored));
                     }
                 } catch (Throwable $exception) {
