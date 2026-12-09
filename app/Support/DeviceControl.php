@@ -46,9 +46,10 @@ final class DeviceControl
     ): array {
         $mode = $requestedMode ?? 'manual';
         $stored = array_replace(SettingRules::DEFAULTS, Setting::query()->pluck('value', 'key')->all());
-        $syncConfig = $node === 'node2' && $actuator === 'pump' && $stored['pump_mode'] !== $mode;
+        $modeKey = self::modeKey($node, $actuator);
+        $syncConfig = $modeKey !== null && $stored[$modeKey] !== $mode;
         if ($syncConfig) {
-            $stored['pump_mode'] = $mode;
+            $stored[$modeKey] = $mode;
         }
 
         return [
@@ -69,13 +70,14 @@ final class DeviceControl
         ?bool $state,
         string $mode,
     ): void {
-        if ($node === 'node2' && $actuator === 'pump') {
-            $storedMode = (string) (Setting::query()->where('key', 'pump_mode')->lockForUpdate()->value('value')
-                ?? SettingRules::DEFAULTS['pump_mode']);
+        $modeKey = self::modeKey($node, $actuator);
+        if ($modeKey !== null) {
+            $storedMode = (string) (Setting::query()->where('key', $modeKey)->lockForUpdate()->value('value')
+                ?? SettingRules::DEFAULTS[$modeKey]);
 
             if ($storedMode !== $mode) {
-                Setting::updateOrCreate(['key' => 'pump_mode'], ['value' => $mode]);
-                ActivityLog::record('settings.updated', $actor, null, ['pump_mode']);
+                Setting::updateOrCreate(['key' => $modeKey], ['value' => $mode]);
+                ActivityLog::record('settings.updated', $actor, null, [$modeKey]);
             }
         }
 
@@ -89,6 +91,15 @@ final class DeviceControl
         } elseif ($mode === 'auto') {
             Setting::query()->where('key', $manualKey)->delete();
         }
+    }
+
+    private static function modeKey(string $node, string $actuator): ?string
+    {
+        return match ("{$node}:{$actuator}") {
+            'node2:pump' => 'pump_mode',
+            'node1:fan1' => 'fan_mode',
+            default => null,
+        };
     }
 
     private static function manualStateKey(string $node, string $actuator): ?string

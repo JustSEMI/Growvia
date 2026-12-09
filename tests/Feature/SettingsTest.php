@@ -81,17 +81,10 @@ class SettingsTest extends TestCase
 
         $this->actingAs($admin)->patch(route('settings.system'), [
             'section' => 'th1',
-            'th_suhu_min' => '26',
             'th_suhu_max' => '31',
         ])->assertRedirect()->assertSessionHas('status');
 
-        $this->assertSame('26', Setting::where('key', 'th_suhu_min')->first()->value);
-
-        $this->actingAs($admin)->patch(route('settings.system'), [
-            'section' => 'th1',
-            'th_suhu_min' => '35',
-            'th_suhu_max' => '31',
-        ])->assertSessionHasErrors('th_suhu_min');
+        $this->assertSame('31', Setting::where('key', 'th_suhu_max')->first()->value);
     }
 
     public function test_user_can_access_own_settings_and_update_profile(): void

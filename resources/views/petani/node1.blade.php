@@ -81,6 +81,8 @@
                         :settings="$monitorSettings"
                         :action="route('petani.node1.control')"
                         hint-id="petani-fan1-hint"
+                        :show-auto-switch="true"
+                        auto-note="Mode otomatis mengikuti ambang suhu maksimal."
                         manual-note="Kipas Node 1 · pin GPIO 5 &amp; GPIO 17." />
                 </div>
             </section>
@@ -95,7 +97,7 @@
                 </div>
                 <div class="panel-body">
                     <dl class="definition-list">
-                        <div><dt>Rentang suhu</dt><dd>{{ $monitorSettings['th_suhu_min'] }} - {{ $monitorSettings['th_suhu_max'] }} °C</dd></div>
+                        <div><dt>Suhu maksimum</dt><dd>{{ $monitorSettings['th_suhu_max'] }} °C</dd></div>
                         <div><dt>Rentang kelembapan</dt><dd>{{ $monitorSettings['th_hum_min'] }} - {{ $monitorSettings['th_hum_max'] }}%</dd></div>
                         <div><dt>Cahaya minimum</dt><dd>{{ $monitorSettings['th_light_min'] }} klux</dd></div>
                         <div><dt>Interval pembaruan</dt><dd>{{ $monitorSettings['update_interval'] }} detik</dd></div>

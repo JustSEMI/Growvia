@@ -14,8 +14,9 @@
 
 @php
     $manualKey = $actuator === 'fan1' ? 'fan1_manual_state' : 'pump_manual_state';
+    $modeKey = $actuator === 'fan1' ? 'fan_mode' : 'pump_mode';
 
-    $isAuto = $showAutoSwitch && (($settings['pump_mode'] ?? 'auto') !== 'manual');
+    $isAuto = $showAutoSwitch && (($settings[$modeKey] ?? 'auto') !== 'manual');
     $telemetryKnown = $reading !== null;
     $telemetryOn = $reading !== null && (float) $reading->value >= 0.5;
     $rawManual = $settings[$manualKey] ?? null;
@@ -80,11 +81,11 @@
             <x-device-switch
                 :action="$action"
                 label="Mode otomatis"
-                aria-label="Sakelar mode otomatis pompa air"
+                :aria-label="$actuator === 'fan1' ? 'Sakelar mode otomatis kipas' : 'Sakelar mode otomatis pompa air'"
                 :state-text="$isAuto ? 'Aktif' : 'Manual'"
                 :checked="$isAuto"
-                node="node2"
-                actuator="pump"
+                :node="$node"
+                :actuator="$actuator"
                 :mode="$isAuto ? 'manual' : 'auto'"
                 :next-state="$isAuto ? ($effectiveOn ? 1 : 0) : null" />
         @endif

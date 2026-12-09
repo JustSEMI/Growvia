@@ -44,7 +44,6 @@ class MqttControlTest extends TestCase
         $this->actingAs($admin)
             ->patch(route('settings.system'), [
                 'section' => 'th1',
-                'th_suhu_min' => '24',
                 'th_suhu_max' => '29',
                 'th_hum_min' => '55',
                 'th_hum_max' => '80',
@@ -57,7 +56,6 @@ class MqttControlTest extends TestCase
             ->patch(route('settings.system'), [
                 'section' => 'th2',
                 'soil_on' => '32',
-                'soil_off' => '64',
                 'tank_min' => '25',
                 'pump_max_run' => '12',
                 'pump_mode' => 'auto',
@@ -69,6 +67,7 @@ class MqttControlTest extends TestCase
         $this->assertSame('growvia/node1/config', $published[0]['topic']);
         $this->assertTrue($published[0]['retain']);
         $this->assertEquals(29, $published[0]['payload']['th_suhu_max']);
+        $this->assertSame('auto', $published[0]['payload']['fan_mode']);
 
         $this->assertSame('growvia/node2/config', $published[1]['topic']);
         $this->assertTrue($published[1]['retain']);
@@ -88,7 +87,6 @@ class MqttControlTest extends TestCase
                 'section' => 'soil',
                 'values' => [
                     'soil_on' => '35',
-                    'soil_off' => '68',
                     'tank_min' => '18',
                     'pump_max_run' => '20',
                     'pump_mode' => 'manual',
@@ -112,7 +110,6 @@ class MqttControlTest extends TestCase
             ->patchJson('/api/v1/settings', [
                 'section' => 'climate',
                 'values' => [
-                    'th_suhu_min' => '23',
                     'th_suhu_max' => '28',
                     'th_hum_min' => '60',
                     'th_hum_max' => '80',
@@ -198,6 +195,12 @@ class MqttControlTest extends TestCase
         $this->assertSame(1, $published[3]['payload']['state']);
         $this->assertSame('1', Setting::query()->where('key', 'fan1_manual_state')->value('value'));
 
+        // Manual fan switches fan_mode to manual and syncs retained node1/config (fan auto fix).
+        $this->assertSame('manual', Setting::query()->where('key', 'fan_mode')->value('value'));
+        $this->assertSame('growvia/node1/config', $published[4]['topic']);
+        $this->assertTrue($published[4]['retain']);
+        $this->assertSame('manual', $published[4]['payload']['fan_mode']);
+
         $this->actingAs($admin)
             ->from('/dashboard')
             ->post(route('dashboard.control'), [
@@ -209,10 +212,31 @@ class MqttControlTest extends TestCase
             ->assertRedirect('/dashboard')
             ->assertSessionHas('status');
 
-        $this->assertSame('growvia/node1/control', $published[4]['topic']);
-        $this->assertSame('fan1', $published[4]['payload']['actuator']);
-        $this->assertSame(0, $published[4]['payload']['state']);
+        $this->assertSame('growvia/node1/control', $published[5]['topic']);
+        $this->assertSame('fan1', $published[5]['payload']['actuator']);
+        $this->assertSame(0, $published[5]['payload']['state']);
         $this->assertSame('0', Setting::query()->where('key', 'fan1_manual_state')->value('value'));
+        $this->assertSame('manual', Setting::query()->where('key', 'fan_mode')->value('value'));
+
+        // Returning fan to auto clears manual target and syncs retained config again.
+        $this->actingAs($admin)
+            ->from('/dashboard')
+            ->post(route('dashboard.control'), [
+                'node' => 'node1',
+                'actuator' => 'fan1',
+                'mode' => 'auto',
+            ])
+            ->assertRedirect('/dashboard')
+            ->assertSessionHas('status');
+
+        $this->assertSame('auto', Setting::query()->where('key', 'fan_mode')->value('value'));
+        $this->assertNull(Setting::query()->where('key', 'fan1_manual_state')->value('value'));
+        $this->assertSame('growvia/node1/control', $published[6]['topic']);
+        $this->assertSame('auto', $published[6]['payload']['mode']);
+        $this->assertArrayNotHasKey('state', $published[6]['payload']);
+        $this->assertSame('growvia/node1/config', $published[7]['topic']);
+        $this->assertTrue($published[7]['retain']);
+        $this->assertSame('auto', $published[7]['payload']['fan_mode']);
 
         $this->actingAs($admin)
             ->from('/dashboard')
@@ -372,8 +396,24 @@ class MqttControlTest extends TestCase
             ->assertRedirect(route('petani.node1'))
             ->assertSessionHas('status');
 
-        $this->assertSame(0, $published[1]['payload']['state']);
+        $fanOff = collect($published)->first(fn (array $m): bool => ($m['payload']['actuator'] ?? null) === 'fan1' && ($m['payload']['state'] ?? null) === 0);
+        $this->assertNotNull($fanOff);
+        $this->assertSame('growvia/node1/control', $fanOff['topic']);
         $this->assertSame('0', Setting::query()->where('key', 'fan1_manual_state')->value('value'));
+
+        // Returning fan to auto clears manual target and stores fan_mode=auto.
+        $this->actingAs($petani)
+            ->from(route('petani.node1'))
+            ->post(route('petani.node1.control'), [
+                'node' => 'node1',
+                'actuator' => 'fan1',
+                'mode' => 'auto',
+            ])
+            ->assertRedirect(route('petani.node1'))
+            ->assertSessionHas('status');
+
+        $this->assertSame('auto', Setting::query()->where('key', 'fan_mode')->value('value'));
+        $this->assertNull(Setting::query()->where('key', 'fan1_manual_state')->value('value'));
 
         // Petani climate route rejects legacy fan2 and non-node1 actuators.
         $this->actingAs($petani)
@@ -427,6 +467,39 @@ class MqttControlTest extends TestCase
 
         $this->assertSame('auto', Setting::query()->where('key', 'pump_mode')->value('value'));
 
+        // Fan manual via API switches fan_mode to manual and syncs retained node1/config.
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/v1/devices/control', [
+                'node' => 'node1',
+                'actuator' => 'fan1',
+                'mode' => 'manual',
+                'state' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('control.mode', 'manual')
+            ->assertJsonPath('control.state', true);
+
+        $this->assertSame('manual', Setting::query()->where('key', 'fan_mode')->value('value'));
+        $this->assertSame('1', Setting::query()->where('key', 'fan1_manual_state')->value('value'));
+        $this->assertSame('growvia/node1/control', $published[4]['topic']);
+        $this->assertEqualsWithDelta(30.0, $published[4]['payload']['th_suhu_max'], 0.001);
+        $this->assertSame('growvia/node1/config', $published[5]['topic']);
+        $this->assertTrue($published[5]['retain']);
+        $this->assertSame('manual', $published[5]['payload']['fan_mode']);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/v1/devices/control', [
+                'node' => 'node1',
+                'actuator' => 'fan1',
+                'mode' => 'auto',
+            ])
+            ->assertOk()
+            ->assertJsonPath('control.mode', 'auto')
+            ->assertJsonPath('control.state', null);
+
+        $this->assertSame('auto', Setting::query()->where('key', 'fan_mode')->value('value'));
+        $this->assertNull(Setting::query()->where('key', 'fan1_manual_state')->value('value'));
+
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->postJson('/api/v1/devices/control', [
                 'node' => 'node1',
@@ -449,7 +522,7 @@ class MqttControlTest extends TestCase
             ->assertStatus(503)
             ->assertJsonPath('published', false);
 
-        $this->assertSame(2, ActivityLog::query()->where('action', 'settings.updated')->count());
+        $this->assertSame(4, ActivityLog::query()->where('action', 'settings.updated')->count());
     }
 
     public function test_dashboard_mqtt_and_api_docs_pages_show_control_and_publish_topics(): void

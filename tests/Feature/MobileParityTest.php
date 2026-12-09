@@ -71,12 +71,13 @@ class MobileParityTest extends TestCase
             $this->api('PATCH', 'settings', $token, compact('section', 'values'))->assertOk();
         }
         $this->api('GET', 'settings', $token)->assertJsonPath('settings.notif_pompa', '0')
-            ->assertJsonPath('settings.notif_tandon', '1')->assertJsonPath('settings.th_suhu_min', '25');
+            ->assertJsonPath('settings.notif_tandon', '1')->assertJsonPath('settings.th_suhu_max', '35');
         foreach ([
             ['section' => 'general', 'values' => ['mqtt_host' => 'bad']],
             ['section' => 'general', 'values' => ['soil_on' => 20]],
             ['section' => 'climate', 'values' => ['th_suhu_min' => 99]],
-            ['section' => 'soil', 'values' => ['soil_on' => 90]],
+            ['section' => 'soil', 'values' => ['soil_off' => 90]],
+            ['section' => 'soil', 'values' => ['soil_on' => 101]],
             ['section' => 'notifications', 'values' => ['notif_pompa' => 'yes']],
             ['section' => 'general', 'values' => ['update_interval' => 4]],
             ['section' => 'unknown', 'values' => []],

@@ -109,6 +109,9 @@ class SettingsController extends Controller
             if (($values['pump_mode'] ?? 'auto') === 'auto') {
                 Setting::query()->where('key', 'pump_manual_state')->delete();
             }
+            if (($values['fan_mode'] ?? 'auto') === 'auto') {
+                Setting::query()->where('key', 'fan1_manual_state')->delete();
+            }
 
             return $values;
         });

@@ -48,16 +48,15 @@ final class MqttPublisher
         foreach ($nodes as $node) {
             $payload = $node === 'node1'
                 ? [
-                    'th_suhu_min' => (float) $values['th_suhu_min'],
                     'th_suhu_max' => (float) $values['th_suhu_max'],
                     'th_hum_min' => (float) $values['th_hum_min'],
                     'th_hum_max' => (float) $values['th_hum_max'],
                     'th_light_min' => (float) $values['th_light_min'],
+                    'fan_mode' => (string) $values['fan_mode'],
                     'update_interval' => (int) $values['update_interval'],
                 ]
                 : [
                     'soil_on' => (float) $values['soil_on'],
-                    'soil_off' => (float) $values['soil_off'],
                     'tank_min' => (float) $values['tank_min'],
                     'pump_max_run' => (int) $values['pump_max_run'],
                     'pump_mode' => (string) $values['pump_mode'],
@@ -100,9 +99,11 @@ final class MqttPublisher
         }
         if ($node === 'node2') {
             $payload['soil_on'] = (float) $values['soil_on'];
-            $payload['soil_off'] = (float) $values['soil_off'];
             $payload['tank_min'] = (float) $values['tank_min'];
             $payload['max_run_minutes'] = (int) $values['pump_max_run'];
+        }
+        if ($node === 'node1') {
+            $payload['th_suhu_max'] = (float) $values['th_suhu_max'];
         }
 
         $messages = [[
@@ -116,10 +117,24 @@ final class MqttPublisher
                 'topic' => $base.'/node2/config',
                 'payload' => (string) json_encode([
                     'soil_on' => (float) $values['soil_on'],
-                    'soil_off' => (float) $values['soil_off'],
                     'tank_min' => (float) $values['tank_min'],
                     'pump_max_run' => (int) $values['pump_max_run'],
                     'pump_mode' => $mode,
+                    'update_interval' => (int) $values['update_interval'],
+                ], JSON_THROW_ON_ERROR),
+                'retain' => true,
+            ];
+        }
+
+        if ($syncConfig && $node === 'node1') {
+            $messages[] = [
+                'topic' => $base.'/node1/config',
+                'payload' => (string) json_encode([
+                    'th_suhu_max' => (float) $values['th_suhu_max'],
+                    'th_hum_min' => (float) $values['th_hum_min'],
+                    'th_hum_max' => (float) $values['th_hum_max'],
+                    'th_light_min' => (float) $values['th_light_min'],
+                    'fan_mode' => $mode,
                     'update_interval' => (int) $values['update_interval'],
                 ], JSON_THROW_ON_ERROR),
                 'retain' => true,

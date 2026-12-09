@@ -86,7 +86,6 @@
                         <dl class="definition-list">
                             <div><dt>Mode pompa</dt><dd>{{ $monitorSettings['pump_mode'] === 'manual' ? 'Manual' : 'Otomatis' }}</dd></div>
                             <div><dt>Mulai menyiram</dt><dd>&lt; {{ $monitorSettings['soil_on'] }}%</dd></div>
-                            <div><dt>Berhenti menyiram</dt><dd>&gt; {{ $monitorSettings['soil_off'] }}%</dd></div>
                             <div><dt>Tandon minimum</dt><dd>{{ $monitorSettings['tank_min'] }}%</dd></div>
                             <div><dt>Durasi maks pompa</dt><dd>{{ $monitorSettings['pump_max_run'] }} menit</dd></div>
                         </dl>

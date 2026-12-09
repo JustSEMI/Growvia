@@ -112,8 +112,6 @@
                         'series' => $soilSeries,
                         'thresholdMin' => $monitorSettings['soil_on'] ?? null,
                         'thresholdMinLabel' => isset($monitorSettings['soil_on']) ? 'Siram < '.$monitorSettings['soil_on'].'%' : null,
-                        'thresholdMax' => $monitorSettings['soil_off'] ?? null,
-                        'thresholdMaxLabel' => isset($monitorSettings['soil_off']) ? 'Stop > '.$monitorSettings['soil_off'].'%' : null,
                         'emptyTitle' => 'Menunggu minimal 2 titik kelembapan tanah (Device 2)',
                         'emptySubtitle' => 'Grafik ApexCharts otomatis aktif begitu sensor soil Node 2 mengirim minimal dua pembacaan.',
                     ],
@@ -153,6 +151,7 @@
                 $pumpReading = $latest['node2']['pump'] ?? null;
                 $fan1Reading = $latest['node1']['fan1'] ?? null;
                 $pumpAuto = ($monitorSettings['pump_mode'] ?? 'auto') !== 'manual';
+                $fanAuto = ($monitorSettings['fan_mode'] ?? 'auto') !== 'manual';
             @endphp
 
             <section class="panel" aria-labelledby="device-control-title">
@@ -162,6 +161,7 @@
                         <p class="panel-subtitle">Tombol langsung mengirim perintah ke broker MQTT.</p>
                     </div>
                     <x-badge :tone="$pumpAuto ? 'green' : 'amber'">Mode pompa: {{ $pumpAuto ? 'Otomatis' : 'Manual' }}</x-badge>
+                    <x-badge :tone="$fanAuto ? 'green' : 'amber'">Mode kipas: {{ $fanAuto ? 'Otomatis' : 'Manual' }}</x-badge>
                 </div>
                 <div class="panel-body">
                     <div class="device-control-grid">
@@ -170,7 +170,7 @@
                                 <span class="icon-tile icon-tile--blue"><x-icon name="drop" /></span>
                                 <div>
                                     <h3 class="device-control-name">Pompa air (Node 2)</h3>
-                                    <p class="device-control-meta">Ambang {{ $monitorSettings['soil_on'] ?? 30 }}% - {{ $monitorSettings['soil_off'] ?? 60 }}%, tandon min {{ $monitorSettings['tank_min'] ?? 20 }}%.</p>
+                                    <p class="device-control-meta">Mulai siram &lt; {{ $monitorSettings['soil_on'] ?? 30 }}%, tandon min {{ $monitorSettings['tank_min'] ?? 20 }}%.</p>
                                 </div>
                             </div>
                             <x-pump-control
@@ -197,6 +197,8 @@
                                 :settings="$monitorSettings"
                                 :action="route('dashboard.control')"
                                 hint-id="dashboard-fan1-hint"
+                                :show-auto-switch="true"
+                                auto-note="Mode otomatis mengikuti ambang suhu maksimal."
                                 manual-note="Kipas Node 1 · pin GPIO 5 &amp; GPIO 17." />
                         </article>
                     </div>

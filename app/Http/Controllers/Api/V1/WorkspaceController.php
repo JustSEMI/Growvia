@@ -65,6 +65,9 @@ class WorkspaceController extends Controller
             if (($values['pump_mode'] ?? $stored['pump_mode']) === 'auto') {
                 Setting::query()->where('key', 'pump_manual_state')->delete();
             }
+            if (($values['fan_mode'] ?? $stored['fan_mode']) === 'auto') {
+                Setting::query()->where('key', 'fan1_manual_state')->delete();
+            }
 
             return array_replace($stored, $values);
         }, admin: true);
